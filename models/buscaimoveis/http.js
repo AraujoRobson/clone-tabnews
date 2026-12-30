@@ -10,7 +10,11 @@ export async function baixar(url, init = {}) {
     try {
       resposta = await fetch(url, {
         ...init,
-        headers: { "User-Agent": USER_AGENT, ...init.headers },
+        // no navegador o User-Agent é o do próprio navegador
+        headers: {
+          ...(typeof window === "undefined" && { "User-Agent": USER_AGENT }),
+          ...init.headers,
+        },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (erro) {

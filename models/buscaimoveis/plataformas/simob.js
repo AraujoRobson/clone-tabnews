@@ -17,17 +17,10 @@ const CODIGO_FINALIDADE = { aluguel: 1, compra: 2 };
 const POR_PAGINA = 500;
 const CDN_FOTOS = "https://cdnmidia.simob.com.br";
 
-// imita o site da imobiliária: a Cloudflare da Simob devolve 403 para a Vercel
-const cabecalhosDoSite = (site) => ({
-  Origin: new URL(site).origin,
-  Referer: `${new URL(site).origin}/`,
-});
-
 async function carregarParametros(site) {
   const host = new URL(site).host.replace(/^www\./, "");
   const resposta = await baixar(
     `${CENTRAL}/v2/imobiliaria/site/params?host=${host}`,
-    { headers: cabecalhosDoSite(site) },
   );
   const json = await resposta.json();
   if (!json.success || !json.result) {
@@ -36,7 +29,7 @@ async function carregarParametros(site) {
   return json.result;
 }
 
-async function buscarPagina(site, api, finalidade, inicio) {
+async function buscarPagina(api, finalidade, inicio) {
   const filtro = {
     idsCategorias: [],
     finalidade: CODIGO_FINALIDADE[finalidade],
@@ -59,7 +52,6 @@ async function buscarPagina(site, api, finalidade, inicio) {
     {
       method: "POST",
       headers: {
-        ...cabecalhosDoSite(site),
         "Content-Type": "application/json",
         Authorization: `Bearer ${api.tokenIntegracao}`,
         From: "site",
@@ -89,12 +81,7 @@ export default async function coletarSimob(imobiliaria, finalidade) {
 
   const brutos = [];
   for (let inicio = 0; ; inicio += POR_PAGINA) {
-    const pagina = await buscarPagina(
-      imobiliaria.site,
-      api,
-      finalidade,
-      inicio,
-    );
+    const pagina = await buscarPagina(api, finalidade, inicio);
     brutos.push(...pagina);
     if (pagina.length < POR_PAGINA) break;
   }

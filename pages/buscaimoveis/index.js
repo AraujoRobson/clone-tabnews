@@ -2,6 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useMemo, useState } from "react";
+import { coletar, imobiliariasNoNavegador } from "models/buscaimoveis/coleta";
 import estilos from "styles/buscaimoveis.module.css";
 
 const FINALIDADES = ["aluguel", "compra"];
@@ -15,6 +16,43 @@ const FILTROS_INICIAIS = {
   valorMaximo: "",
   ordem: "valor-asc",
 };
+
+// ---------- coleta no navegador ----------
+
+const VALIDADE_CACHE_MS = 6 * 60 * 60 * 1000;
+const chaveCache = (finalidade) => `buscaimoveis:${finalidade}`;
+
+/** Imobiliárias que bloqueiam a Vercel: consultadas daqui, com cache local. */
+async function coletarNoNavegador(finalidade, atualizar) {
+  if (!atualizar) {
+    try {
+      const cache = JSON.parse(localStorage.getItem(chaveCache(finalidade)));
+      if (Date.now() - Date.parse(cache.coletadoEm) < VALIDADE_CACHE_MS) {
+        return cache;
+      }
+    } catch {
+      // sem cache ou cache inválido: coleta de novo
+    }
+  }
+  const resultado = await coletar(imobiliariasNoNavegador, finalidade);
+  try {
+    localStorage.setItem(chaveCache(finalidade), JSON.stringify(resultado));
+  } catch {
+    // armazenamento cheio ou bloqueado: segue sem cache
+  }
+  return resultado;
+}
+
+async function carregarDoServidor(finalidade, atualizar) {
+  const resposta = await fetch(
+    `/api/v1/buscaimoveis?finalidade=${finalidade}${
+      atualizar ? "&atualizar=1" : ""
+    }`,
+  );
+  const dados = await resposta.json();
+  if (!resposta.ok) throw new Error(dados.erro ?? `HTTP ${resposta.status}`);
+  return dados;
+}
 
 // ---------- formatação ----------
 
@@ -307,14 +345,17 @@ function Lista({ finalidade }) {
     setCarregandoPor((atuais) => ({ ...atuais, [finalidade]: true }));
     setFalhaPor((atuais) => ({ ...atuais, [finalidade]: null }));
     try {
-      const resposta = await fetch(
-        `/api/v1/buscaimoveis?finalidade=${finalidade}${
-          atualizar ? "&atualizar=1" : ""
-        }`,
-      );
-      const dados = await resposta.json();
-      if (!resposta.ok)
-        throw new Error(dados.erro ?? `HTTP ${resposta.status}`);
+      const partes = await Promise.all([
+        carregarDoServidor(finalidade, atualizar),
+        coletarNoNavegador(finalidade, atualizar),
+      ]);
+      const dados = {
+        finalidade,
+        // a parte mais antiga define o "atualizado há"
+        coletadoEm: partes.map((p) => p.coletadoEm).sort()[0],
+        imoveis: partes.flatMap((p) => p.imoveis),
+        erros: partes.flatMap((p) => p.erros),
+      };
       setCarregados((anteriores) => ({ ...anteriores, [finalidade]: dados }));
     } catch (erro) {
       setFalhaPor((atuais) => ({ ...atuais, [finalidade]: erro.message }));
